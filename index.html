@@ -184,6 +184,9 @@ button:active{transform:scale(.98)}
             const st = d.top.stepSize ?? Number(el("topStepInput").value);
             el("topSummary").textContent = `${hh}:${mm}`;
             show("topDetail", () => L(`Every day, ${sw} shake${sw === 1 ? "" : "s"}, speed ${st}`, `ทุกวัน เขย่า ${sw} ครั้ง ความเร็ว ${st}`));
+            if (d.top.hour !== undefined && d.top.minute !== undefined) sync("topTimeInput", `${hh}:${mm}`);
+            sync("topSweepsInput", d.top.sweeps);
+            sync("topStepInput", d.top.stepSize);
             el("topAnglePill").textContent = `${d.top.angle ?? 0}°`;
           }
           if (d.bottom) {
@@ -193,6 +196,9 @@ button:active{transform:scale(.98)}
             const st = d.bottom.stepSize ?? Number(el("bottomStepInput").value);
             el("bottomSummary").textContent = `${hh}:${mm}`;
             show("bottomDetail", () => L(`Every day, ${sw} shake${sw === 1 ? "" : "s"}, speed ${st}`, `ทุกวัน เขย่า ${sw} ครั้ง ความเร็ว ${st}`));
+            if (d.bottom.hour !== undefined && d.bottom.minute !== undefined) sync("bottomTimeInput", `${hh}:${mm}`);
+            sync("bottomSweepsInput", d.bottom.sweeps);
+            sync("bottomStepInput", d.bottom.stepSize);
             el("bottomAnglePill").textContent = `${d.bottom.angle ?? 0}°`;
           }
         } catch {
@@ -226,6 +232,23 @@ button:active{transform:scale(.98)}
       const stepSize = Math.min(30, Math.max(1, Number(el("bottomStepInput").value) || 2));
       publish(`${prefix()}/cmd/sched/bottom`, { hour: h, minute: m, sweeps, stepSize }, true);
     });
+
+    // Remember what was typed, so it is still there after leaving the page
+    const dirty = new Set();
+    const keep = (id) => { try { localStorage.setItem("ff_" + id, el(id).value); } catch {} };
+    document.querySelectorAll("input").forEach((input) => {
+      try { const v = localStorage.getItem("ff_" + input.id); if (v !== null) input.value = v; } catch {}
+      input.addEventListener("input", () => { dirty.add(input.id); keep(input.id); });
+    });
+    ["top", "bottom"].forEach((k) => el(k === "top" ? "saveTopBtn" : "saveBottomBtn").addEventListener("click", () => {
+      if (client && client.connected) ["TimeInput", "SweepsInput", "StepInput"].forEach((f) => { keep(k + f); dirty.delete(k + f); });
+    }));
+    // Show the schedule the feeder reports, without overwriting unsaved edits
+    function sync(id, value) {
+      if (value === undefined || dirty.has(id) || document.activeElement === el(id)) return;
+      el(id).value = value;
+      keep(id);
+    }
 
     applyLang();
     connectMqtt();
