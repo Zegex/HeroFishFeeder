@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Hero Fish Feeder</title>
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <style>
+:root{--bg:#eaf6f8;--card:#fff;--ink:#0c2b36;--muted:#54717b;--line:#cfe3e8;--sea:#08718a;--food:#ff8a4c;--foodink:#3a1600;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#071c24;--card:#0f2b35;--ink:#eaf8fa;--muted:#9dbdc6;--line:#21434f;--sea:#5fd0e5;color-scheme:dark}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 14px calc(32px + env(safe-area-inset-bottom))}
+.wrap{max-width:760px;margin:auto;display:grid;gap:14px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+h1{margin:0;font-size:1.45rem}h2{margin:0;font-size:1.15rem}
+.badge{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:99px;background:var(--card);font-size:.85rem;font-weight:600}
+.dot{width:10px;height:10px;border-radius:50%;background:#e5484d}.badge.ok .dot{background:#22b866}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stats .card{padding:12px 14px}
+.label,.sub{color:var(--muted);font-size:.85rem}
+.value{font-size:1.55rem;font-weight:750;font-variant-numeric:tabular-nums}
+.tanks{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.when{font-size:2.8rem;font-weight:800;color:var(--sea);margin-top:8px;font-variant-numeric:tabular-nums}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;font-weight:600}
+label small{display:block;color:var(--muted);font-weight:400;font-size:.8rem}
+input{width:130px;flex:none;min-height:48px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;font-weight:700;min-height:50px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--ink);width:100%;margin-top:12px;cursor:pointer}
+button:active{transform:scale(.98)}
+:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+.btn-feed{background:var(--food);color:var(--foodink);border:0;min-height:60px;font-size:1.1rem}
+.drawer{display:none}.drawer.open{display:block}
+.drawer input{width:60%;min-width:0}
+.log{margin-top:10px;max-height:200px;overflow-y:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;color:var(--muted)}
+#langBtn{width:auto;min-height:44px;margin:0 0 0 auto;padding:0 16px;background:var(--card)}
+#toast{position:fixed;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:420px;margin:auto;padding:14px;border-radius:14px;background:var(--ink);color:var(--bg);text-align:center;font-weight:600}
+#toast:empty{display:none}
+</style>
+</head>
+<body><div class="wrap">
+<header><h1>Hero Fish Feeder</h1><button id="langBtn" type="button">ไทย</button><div class="badge" id="mqttBadge"><span class="dot"></span><span id="mqttBadgeText">Not connected</span></div></header>
+<section class="tanks"><div class="card">
+<div class="row"><h2>Top tank</h2><span class="sub">Arm position <span id="topAnglePill">0°</span></span></div>
+<div class="when" id="topSummary">--:--</div><div class="sub" id="topDetail">Waiting for the feeder…</div>
+<button class="btn-feed" id="feedTopBtn" type="button">🐟 Feed now</button>
+<label>Daily feeding time<input id="topTimeInput" type="time" value="17:35"></label>
+<label><span>Food shakes<small>1–10, more shakes give more food</small></span><input id="topSweepsInput" type="number" inputmode="numeric" min="1" max="10" value="2"></label>
+<label><span>Arm speed<small>1–30, higher is faster</small></span><input id="topStepInput" type="number" inputmode="numeric" min="1" max="30" value="2"></label>
+<button id="saveTopBtn" type="button">Save schedule</button></div><div class="card">
+<div class="row"><h2>Bottom tank</h2><span class="sub">Arm position <span id="bottomAnglePill">0°</span></span></div>
+<div class="when" id="bottomSummary">--:--</div><div class="sub" id="bottomDetail">Waiting for the feeder…</div>
+<button class="btn-feed" id="feedBottomBtn" type="button">🐟 Feed now</button>
+<label>Daily feeding time<input id="bottomTimeInput" type="time" value="17:37"></label>
+<label><span>Food shakes<small>1–10, more shakes give more food</small></span><input id="bottomSweepsInput" type="number" inputmode="numeric" min="1" max="10" value="1"></label>
+<label><span>Arm speed<small>1–30, higher is faster</small></span><input id="bottomStepInput" type="number" inputmode="numeric" min="1" max="30" value="2"></label>
+<button id="saveBottomBtn" type="button">Save schedule</button></div></section>
+<section class="stats"><div class="card"><div class="label">Time now</div><div class="value" id="clockDisplay">--:--:--</div><div class="sub" id="deviceClockSub">Feeder clock --:--:--</div></div><div class="card"><div class="label">Feeder Wi-Fi</div><div class="value" id="wifiDisplay">Offline</div><div class="sub" id="wifiMeta">Signal unknown</div></div><div class="card"><div class="label">Temperature</div><div class="value" id="tempDisplay">--.-°C</div></div><div class="card"><div class="label">Humidity</div><div class="value" id="humidityDisplay">--.-%</div></div></section>
+<div><button id="toggleBrokerBtn" type="button">Connection settings</button><button id="toggleLogBtn" type="button">Show activity</button></div>
+<section id="brokerDrawer" class="card drawer"><h2>Connection settings</h2><div class="sub">Change these only if your feeder setup changed.</div><label>Server address<input id="hostInput" type="text" value="broker.hivemq.com"></label><label>Port number<input id="portInput" type="number" value="8884"></label><label>Server path<input id="pathInput" type="text" value="/mqtt"></label><label>Feeder ID<input id="prefixInput" type="text" value="herofishfeeder/esp32-01"></label><div class="sub" id="ipInfo"></div><button id="connectBtn" type="button">Reconnect</button></section>
+<section id="logDrawer" class="card drawer"><h2>Recent activity</h2><div class="log" id="logBox"></div></section>
+</div><div id="toast" role="status"></div>
+  <script>
+    let client = null;
+    const TH = {"Hero Fish Feeder":"เครื่องให้อาหารปลา","Top tank":"ตู้บน","Bottom tank":"ตู้ล่าง","Arm position":"ตำแหน่งแขน","Waiting for the feeder…":"กำลังรอข้อมูลจากเครื่อง…","🐟 Feed now":"🐟 ให้อาหารตอนนี้","Daily feeding time":"เวลาให้อาหารทุกวัน","Food shakes":"จำนวนครั้งที่เขย่า","1–10, more shakes give more food":"1–10 ยิ่งเขย่ามาก อาหารยิ่งออกมาก","Arm speed":"ความเร็วแขน","1–30, higher is faster":"1–30 ยิ่งมากยิ่งเร็ว","Save schedule":"บันทึกเวลา","Time now":"เวลาตอนนี้","Feeder Wi-Fi":"Wi-Fi ของเครื่อง","Temperature":"อุณหภูมิ","Humidity":"ความชื้น","Connection settings":"ตั้งค่าการเชื่อมต่อ","Change these only if your feeder setup changed.":"แก้ไขเฉพาะเมื่อมีการเปลี่ยนการตั้งค่าเครื่อง","Server address":"ที่อยู่เซิร์ฟเวอร์","Port number":"หมายเลขพอร์ต","Server path":"เส้นทางบนเซิร์ฟเวอร์","Feeder ID":"รหัสเครื่อง","Reconnect":"เชื่อมต่อใหม่","Recent activity":"กิจกรรมล่าสุด"};
+    let lang = navigator.language.startsWith("th") ? "th" : "en";
+    try { lang = localStorage.getItem("lang") || lang; } catch {}
+    const L = (en, th) => lang === "th" ? th : en;
+    const live = {};
+    const show = (id, fn) => { live[id] = fn; document.getElementById(id).textContent = fn(); };
+    function applyLang() {
+      const walker = document.createTreeWalker(document.querySelector(".wrap"), NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        if (n.en === undefined && TH[n.nodeValue.trim()]) n.en = n.nodeValue.trim();
+        if (n.en !== undefined) n.nodeValue = L(n.en, TH[n.en]);
+      }
+      for (const id in live) document.getElementById(id).textContent = live[id]();
+      document.documentElement.lang = lang;
+      document.title = L("Hero Fish Feeder", TH["Hero Fish Feeder"]);
+      document.getElementById("langBtn").textContent = L("ไทย", "English");
+    }
+    document.getElementById("langBtn").addEventListener("click", () => {
+      lang = L("th", "en");
+      try { localStorage.setItem("lang", lang); } catch {}
+      document.getElementById("toast").textContent = "";
+      applyLang();
+    });
+    show("mqttBadgeText", () => L("Not connected", "ยังไม่เชื่อมต่อ"));
+    show("wifiDisplay", () => L("Offline", "ออฟไลน์"));
+    show("wifiMeta", () => L("Signal unknown", "ไม่ทราบสัญญาณ"));
+    show("deviceClockSub", () => L("Feeder clock", "นาฬิกาเครื่อง") + " --:--:--");
+    show("toggleBrokerBtn", () => L("Connection settings", "ตั้งค่าการเชื่อมต่อ"));
+    show("toggleLogBtn", () => L("Show activity", "ดูกิจกรรม"));
+    let toastTimer;
+    const toast = (text) => {
+      document.getElementById("toast").textContent = text;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => document.getElementById("toast").textContent = "", 3500);
+    };
+    const el = (id) => document.getElementById(id);
+
+    const log = (msg) => {
+      const ts = new Date().toLocaleTimeString("en-GB", { hour12: false });
+      el("logBox").textContent += `[${ts}] ${msg}\n`;
+      el("logBox").scrollTop = el("logBox").scrollHeight;
+    };
+
+    setInterval(() => {
+      el("clockDisplay").textContent = new Date().toLocaleTimeString("en-GB", { hour12: false });
+    }, 1000);
+
+    el("toggleBrokerBtn").addEventListener("click", () => {
+      const open = el("brokerDrawer").classList.toggle("open");
+      show("toggleBrokerBtn", () => open ? L("Hide connection settings", "ซ่อนการตั้งค่า") : L("Connection settings", "ตั้งค่าการเชื่อมต่อ"));
+    });
+
+    el("toggleLogBtn").addEventListener("click", () => {
+      const open = el("logDrawer").classList.toggle("open");
+      show("toggleLogBtn", () => open ? L("Hide activity", "ซ่อนกิจกรรม") : L("Show activity", "ดูกิจกรรม"));
+    });
+
+    function prefix() {
+      return el("prefixInput").value.trim().replace(/\/+$/, "");
+    }
+
+    function publish(topic, payload, retain = false) {
+      if (!client || !client.connected) {
+        log(L("Not sent: not connected.", "ส่งไม่ได้: ยังไม่เชื่อมต่อ"));
+        toast(L("Not connected. Check your internet and try again.", "ยังไม่เชื่อมต่อ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"));
+        return;
+      }
+      const msg = typeof payload === "string" ? payload : JSON.stringify(payload);
+      client.publish(topic, msg, { retain });
+      const top = topic.endsWith("/top");
+      const what = (topic.includes("/feed/") ? L("Feed request", "คำสั่งให้อาหาร") : L("Schedule", "เวลาให้อาหาร")) + " " + (top ? L("for top tank", "ตู้บน") : L("for bottom tank", "ตู้ล่าง"));
+      log(`${what} ${L("sent.", "ส่งแล้ว")}`);
+      toast(`${what} ${L("sent", "ส่งแล้ว")}`);
+    }
+
+    function setMqttBadge(connected, label) {
+      el("mqttBadge").className = connected ? "badge ok" : "badge err";
+      show("mqttBadgeText", label);
+    }
+
+    function connectMqtt() {
+      if (client) client.end(true);
+      const host = el("hostInput").value.trim();
+      const port = el("portInput").value.trim();
+      const path = el("pathInput").value.trim() || "/mqtt";
+      const protocol = (port === "8000") ? "ws" : "wss";
+      const url = `${protocol}://${host}:${port}${path}`;
+      const clientId = "HeroFishFeeder_" + Math.random().toString(16).slice(2, 8);
+
+      log(L("Connecting…", "กำลังเชื่อมต่อ…"));
+      client = mqtt.connect(url, { clientId, clean: true, reconnectPeriod: 4000 });
+
+      client.on("connect", () => {
+        setMqttBadge(true, () => L("Connected", "เชื่อมต่อแล้ว"));
+        client.subscribe(`${prefix()}/state`, { qos: 0 });
+        log(L("Connected.", "เชื่อมต่อแล้ว"));
+      });
+
+      client.on("offline", () => setMqttBadge(false, () => L("Not connected", "ยังไม่เชื่อมต่อ")));
+      client.on("error", (err) => log(`${L("Connection problem", "การเชื่อมต่อมีปัญหา")}: ${err.message}`));
+
+      client.on("message", (topic, message) => {
+        if (!topic.endsWith("/state")) return;
+        try {
+          const d = JSON.parse(message.toString());
+          if (d.time) show("deviceClockSub", () => `${L("Feeder clock", "นาฬิกาเครื่อง")} ${d.time}`);
+          if (typeof d.humidity === "number") el("humidityDisplay").textContent = `${d.humidity.toFixed(1)}%`;
+          if (typeof d.temp === "number") el("tempDisplay").textContent = `${d.temp.toFixed(1)}°C`;
+
+          const online = Boolean(d.wifi);
+          show("wifiDisplay", () => online ? L("Online", "ออนไลน์") : L("Offline", "ออฟไลน์"));
+                    show("wifiMeta", () => !online || typeof d.rssi !== "number" ? L("Signal unknown", "ไม่ทราบสัญญาณ") : d.rssi >= -60 ? L("Strong signal", "สัญญาณแรง") : d.rssi >= -75 ? L("Fair signal", "สัญญาณปานกลาง") : L("Weak signal", "สัญญาณอ่อน"));
+          show("ipInfo", () => d.ip ? `${L("Feeder network (IP) address", "ที่อยู่ IP ของเครื่อง")}: ${d.ip}` : "");
+
+          if (d.top) {
+            const hh = String(d.top.hour ?? 0).padStart(2, "0");
+            const mm = String(d.top.minute ?? 0).padStart(2, "0");
+            const sw = d.top.sweeps ?? 1;
+            const st = d.top.stepSize ?? Number(el("topStepInput").value);
+            el("topSummary").textContent = `${hh}:${mm}`;
+            show("topDetail", () => L(`Every day, ${sw} shake${sw === 1 ? "" : "s"}, speed ${st}`, `ทุกวัน เขย่า ${sw} ครั้ง ความเร็ว ${st}`));
+            el("topAnglePill").textContent = `${d.top.angle ?? 0}°`;
+          }
+          if (d.bottom) {
+            const hh = String(d.bottom.hour ?? 0).padStart(2, "0");
+            const mm = String(d.bottom.minute ?? 0).padStart(2, "0");
+            const sw = d.bottom.sweeps ?? 1;
+            const st = d.bottom.stepSize ?? Number(el("bottomStepInput").value);
+            el("bottomSummary").textContent = `${hh}:${mm}`;
+            show("bottomDetail", () => L(`Every day, ${sw} shake${sw === 1 ? "" : "s"}, speed ${st}`, `ทุกวัน เขย่า ${sw} ครั้ง ความเร็ว ${st}`));
+            el("bottomAnglePill").textContent = `${d.bottom.angle ?? 0}°`;
+          }
+        } catch {
+          log(L("Could not read the update from the feeder.", "อ่านข้อมูลจากเครื่องไม่ได้"));
+        }
+      });
+    }
+
+    el("connectBtn").addEventListener("click", connectMqtt);
+
+    el("feedTopBtn").addEventListener("click", () => {
+      const sweeps = Math.min(10, Math.max(1, Number(el("topSweepsInput").value) || 1));
+      publish(`${prefix()}/cmd/feed/top`, String(sweeps));
+    });
+
+    el("feedBottomBtn").addEventListener("click", () => {
+      const sweeps = Math.min(10, Math.max(1, Number(el("bottomSweepsInput").value) || 1));
+      publish(`${prefix()}/cmd/feed/bottom`, String(sweeps));
+    });
+
+    el("saveTopBtn").addEventListener("click", () => {
+      const [h, m] = (el("topTimeInput").value || "12:00").split(":").map(Number);
+      const sweeps = Math.min(10, Math.max(1, Number(el("topSweepsInput").value) || 1));
+      const stepSize = Math.min(30, Math.max(1, Number(el("topStepInput").value) || 2));
+      publish(`${prefix()}/cmd/sched/top`, { hour: h, minute: m, sweeps, stepSize }, true);
+    });
+
+    el("saveBottomBtn").addEventListener("click", () => {
+      const [h, m] = (el("bottomTimeInput").value || "12:00").split(":").map(Number);
+      const sweeps = Math.min(10, Math.max(1, Number(el("bottomSweepsInput").value) || 1));
+      const stepSize = Math.min(30, Math.max(1, Number(el("bottomStepInput").value) || 2));
+      publish(`${prefix()}/cmd/sched/bottom`, { hour: h, minute: m, sweeps, stepSize }, true);
+    });
+
+    applyLang();
+    connectMqtt();
+  </script>
+</body>
+</html>
